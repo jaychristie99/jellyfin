@@ -7,11 +7,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using AutoFixture;
 using AutoFixture.AutoMoq;
+using MediaBrowser.Common.Extensions;
+using MediaBrowser.Controller.Configuration;
+using MediaBrowser.Controller.IO;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.MediaEncoding.Subtitles;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace Jellyfin.MediaEncoding.Subtitles.Tests
@@ -306,6 +313,80 @@ namespace Jellyfin.MediaEncoding.Subtitles.Tests
             finally
             {
                 File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task GetReadableFile_EmptySubtitleTrack_DoesNotBlockOtherTracks()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Skip("Uses a shell script in place of ffmpeg.");
+                return;
+            }
+
+            var tempDir = Directory.CreateTempSubdirectory("jellyfin-subtitles").FullName;
+            try
+            {
+                // Stands in for ffmpeg: creates every requested .srt, but leaves the one for stream 3 empty.
+                var ffmpegPath = Path.Combine(tempDir, "ffmpeg.sh");
+                var runLogPath = Path.Combine(tempDir, "runs.log");
+                await File.WriteAllTextAsync(
+                    ffmpegPath,
+                    $"""
+                    #!/bin/sh
+                    echo run >> "{runLogPath}"
+                    for arg in "$@"; do
+                        case "$arg" in
+                            */3.srt) : > "$arg" ;;
+                            *.srt) echo subtitle > "$arg" ;;
+                        esac
+                    done
+                    """,
+                    TestContext.Current.CancellationToken);
+                File.SetUnixFileMode(ffmpegPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+                var fixture = new Fixture().Customize(new AutoMoqCustomization { ConfigureMembers = true });
+                fixture.Freeze<Mock<IMediaEncoder>>().Setup(x => x.EncoderPath).Returns(ffmpegPath);
+                fixture.Freeze<Mock<IServerConfigurationManager>>().Setup(x => x.GetConfiguration("encoding")).Returns(new EncodingOptions());
+                fixture.Freeze<Mock<IPathManager>>()
+                    .Setup(x => x.GetSubtitlePath(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>()))
+                    .Returns((string _, int index, string extension) => Path.Combine(tempDir, index.ToString(CultureInfo.InvariantCulture) + extension));
+                var fileSystem = fixture.Freeze<Mock<IFileSystem>>();
+                fileSystem.Setup(x => x.GetFileInfo(It.IsAny<string>()))
+                    .Returns((string path) => new FileSystemMetadata { Length = new FileInfo(path).Length });
+                fileSystem.Setup(x => x.DeleteFile(It.IsAny<string>())).Callback((string path) => File.Delete(path));
+                var encoder = fixture.Create<SubtitleEncoder>();
+
+                var mediaSource = new MediaSourceInfo
+                {
+                    Id = "source",
+                    Path = "/media/video.mkv",
+                    Protocol = MediaProtocol.File,
+                    MediaStreams =
+                    [
+                        new MediaStream { Index = 0, Type = MediaStreamType.Video, Codec = "h264" },
+                        new MediaStream { Index = 1, Type = MediaStreamType.Audio, Codec = "aac" },
+                        new MediaStream { Index = 2, Type = MediaStreamType.Subtitle, Codec = "subrip", SupportsExternalStream = true },
+                        new MediaStream { Index = 3, Type = MediaStreamType.Subtitle, Codec = "subrip", SupportsExternalStream = true }
+                    ]
+                };
+
+                // The second request has to be answered from the cache.
+                for (var i = 0; i < 2; i++)
+                {
+                    var file = await encoder.GetReadableFile(mediaSource, mediaSource.MediaStreams[2], TestContext.Current.CancellationToken);
+                    Assert.Equal(Path.Combine(tempDir, "2.srt"), file.Path);
+                }
+
+                Assert.Single(await File.ReadAllLinesAsync(runLogPath, TestContext.Current.CancellationToken));
+
+                await Assert.ThrowsAsync<ResourceNotFoundException>(
+                    () => encoder.GetReadableFile(mediaSource, mediaSource.MediaStreams[3], TestContext.Current.CancellationToken));
+            }
+            finally
+            {
+                Directory.Delete(tempDir, true);
             }
         }
 

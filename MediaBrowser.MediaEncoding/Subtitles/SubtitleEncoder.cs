@@ -216,12 +216,15 @@ namespace MediaBrowser.MediaEncoding.Subtitles
         {
             if (!subtitleStream.IsExternal || subtitleStream.Path.EndsWith(".mks", StringComparison.OrdinalIgnoreCase))
             {
-                await ExtractAllExtractableSubtitles(mediaSource, cancellationToken).ConfigureAwait(false);
-
                 var outputFileExtension = GetExtractableSubtitleFileExtension(subtitleStream);
                 var outputFormat = GetExtractableSubtitleFormat(subtitleStream);
                 var outputPath = GetSubtitleCachePath(mediaSource, subtitleStream.Index, "." + outputFileExtension)
                     ?? throw new ResourceNotFoundException($"MediaSource {mediaSource.Id} has no subtitle cache (non-GUID Id, e.g. Live TV stream).");
+
+                if (!IsCachedSubtitleFresh(outputPath, mediaSource, subtitleStream))
+                {
+                    await ExtractAllExtractableSubtitles(mediaSource, cancellationToken).ConfigureAwait(false);
+                }
 
                 // Failed batch extraction can leave stale cache files behind.
                 if (!IsCachedSubtitleFresh(outputPath, mediaSource, subtitleStream))
@@ -469,10 +472,9 @@ namespace MediaBrowser.MediaEncoding.Subtitles
             await ExtractSubtitlesForFile(
                 inputPath,
                 args,
-                [outputPath],
+                mediaSource,
+                new Dictionary<string, MediaStream> { [outputPath] = subtitleStream },
                 cancellationToken).ConfigureAwait(false);
-
-            WriteCacheMeta(outputPath, mediaSource, subtitleStream);
         }
 
         private string GetExtractableSubtitleFormat(MediaStream subtitleStream)
@@ -644,12 +646,7 @@ namespace MediaBrowser.MediaEncoding.Subtitles
                         outputPath.EscapeProcessArgument());
                 }
 
-                await ExtractSubtitlesForFile(inputPath, args, outputStreams.Keys.ToArray(), cancellationToken).ConfigureAwait(false);
-
-                foreach (var (outputPath, subtitleStream) in outputStreams)
-                {
-                    WriteCacheMeta(outputPath, mediaSource, subtitleStream);
-                }
+                await ExtractSubtitlesForFile(inputPath, args, mediaSource, outputStreams, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -704,19 +701,15 @@ namespace MediaBrowser.MediaEncoding.Subtitles
 
             if (outputStreams.Count > 0)
             {
-                await ExtractSubtitlesForFile(inputPath, args, outputStreams.Keys.ToArray(), cancellationToken).ConfigureAwait(false);
-
-                foreach (var (outputPath, subtitleStream) in outputStreams)
-                {
-                    WriteCacheMeta(outputPath, mediaSource, subtitleStream);
-                }
+                await ExtractSubtitlesForFile(inputPath, args, mediaSource, outputStreams, cancellationToken).ConfigureAwait(false);
             }
         }
 
         private async Task ExtractSubtitlesForFile(
             string inputPath,
             string args,
-            IReadOnlyList<string> outputPaths,
+            MediaSourceInfo mediaSource,
+            Dictionary<string, MediaStream> outputStreams,
             CancellationToken cancellationToken)
         {
             var (exitCode, ffmpegError) = await RunSubtitleExtractionProcess(args, cancellationToken).ConfigureAwait(false);
@@ -727,7 +720,7 @@ namespace MediaBrowser.MediaEncoding.Subtitles
             {
                 failed = true;
 
-                foreach (var outputPath in outputPaths)
+                foreach (var outputPath in outputStreams.Keys)
                 {
                     try
                     {
@@ -745,7 +738,7 @@ namespace MediaBrowser.MediaEncoding.Subtitles
             }
             else
             {
-                foreach (var outputPath in outputPaths)
+                foreach (var (outputPath, subtitleStream) in outputStreams)
                 {
                     if (!File.Exists(outputPath) || _fileSystem.GetFileInfo(outputPath).Length == 0)
                     {
@@ -772,6 +765,9 @@ namespace MediaBrowser.MediaEncoding.Subtitles
                     {
                         await SetAssFont(outputPath, cancellationToken).ConfigureAwait(false);
                     }
+
+                    // Record each file on its own so that one failed stream does not invalidate the others.
+                    WriteCacheMeta(outputPath, mediaSource, subtitleStream);
 
                     _logger.LogInformation("ffmpeg subtitle extraction completed for {InputPath} to {OutputPath}", inputPath, outputPath);
                 }
@@ -823,18 +819,20 @@ namespace MediaBrowser.MediaEncoding.Subtitles
 
                     await ExtractTextSubtitleInternal(
                         args,
+                        mediaSource,
+                        subtitleStream,
                         subtitleStreamIndex,
                         outputCodec,
                         outputPath,
                         cancellationToken).ConfigureAwait(false);
-
-                    WriteCacheMeta(outputPath, mediaSource, subtitleStream);
                 }
             }
         }
 
         private async Task ExtractTextSubtitleInternal(
             string inputPath,
+            MediaSourceInfo mediaSource,
+            MediaStream subtitleStream,
             int subtitleStreamIndex,
             string outputCodec,
             string outputPath,
@@ -856,7 +854,8 @@ namespace MediaBrowser.MediaEncoding.Subtitles
             await ExtractSubtitlesForFile(
                 inputPath,
                 processArgs,
-                [outputPath],
+                mediaSource,
+                new Dictionary<string, MediaStream> { [outputPath] = subtitleStream },
                 cancellationToken).ConfigureAwait(false);
         }
 
