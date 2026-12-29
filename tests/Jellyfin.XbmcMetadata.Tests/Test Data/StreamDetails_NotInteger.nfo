@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<movie>
+    <fileinfo>
+        <streamdetails>
+            <video>
+                <width></width>
+                <height>1080</height>
+                <durationinseconds>5400.5</durationinseconds>
+            </video>
+        </streamdetails>
+    </fileinfo>
+    <title>Test Movie</title>
+</movie>

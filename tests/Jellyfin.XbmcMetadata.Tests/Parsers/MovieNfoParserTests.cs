@@ -353,5 +353,24 @@ namespace Jellyfin.XbmcMetadata.Tests.Parsers
             Assert.Null(item.CommunityRating);
             Assert.Null(item.CriticRating);
         }
+
+        [Fact]
+        public void Parse_StreamDetails_NotInteger_Ignored()
+        {
+            var result = new MetadataResult<Video>()
+            {
+                Item = new Movie()
+            };
+
+            _parser.Fetch(result, "Test Data/StreamDetails_NotInteger.nfo", CancellationToken.None);
+            var item = (Movie)result.Item;
+
+            Assert.Equal(0, item.Width);
+            Assert.Equal(1080, item.Height);
+            Assert.Null(item.RunTimeTicks);
+
+            // The elements after the stream details still have to be read
+            Assert.Equal("Test Movie", item.Name);
+        }
     }
 }
