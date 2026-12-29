@@ -1656,14 +1656,17 @@ namespace MediaBrowser.MediaEncoding.Probing
                     i => new BaseItemPerson { Name = i, Type = PersonKind.Actor });
             }
 
-            if (tags.TryGetValue("WM/OriginalReleaseTime", out var year) && int.TryParse(year, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedYear))
+            if (tags.TryGetValue("WM/OriginalReleaseTime", out var year) && int.TryParse(year, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedYear) && parsedYear > 0)
             {
                 video.ProductionYear = parsedYear;
             }
 
             // Credit to MCEBuddy: https://mcebuddy2x.codeplex.com/
             // DateTime is reported along with timezone info (typically Z i.e. UTC hence assume None)
-            if (tags.TryGetValue("WM/MediaOriginalBroadcastDateTime", out var premiereDateString) && DateTime.TryParse(year, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedDate))
+            // Recordings without a known broadcast date carry 0001-01-01T00:00:00Z
+            if (tags.TryGetValue("WM/MediaOriginalBroadcastDateTime", out var premiereDateString)
+                && DateTime.TryParse(premiereDateString, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedDate)
+                && parsedDate.Year > 1)
             {
                 video.PremiereDate = parsedDate;
             }

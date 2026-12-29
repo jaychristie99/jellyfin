@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -227,6 +228,31 @@ namespace Jellyfin.MediaEncoding.Tests.Probing
             Assert.Equal("mov_text", res.MediaStreams[5].Codec);
             Assert.Equal("Commentary", res.MediaStreams[5].Title);
             Assert.False(res.MediaStreams[5].IsHearingImpaired);
+        }
+
+        [Theory]
+        [InlineData("2012-11-21T08:00:00Z", "2011", "2012-11-21T08:00:00Z", 2011)]
+        [InlineData("2012-11-21T08:00:00Z", "0", "2012-11-21T08:00:00Z", null)]
+        [InlineData("0001-01-01T00:00:00Z", "0", null, null)]
+        public void GetMediaInfo_Wtv_ReadsKnownDates(string broadcastDate, string releaseYear, string? expectedPremiereDate, int? expectedYear)
+        {
+            var probeResult = new InternalMediaInfoResult
+            {
+                Format = new MediaFormatInfo
+                {
+                    FormatName = "wtv",
+                    Tags = new Dictionary<string, string>
+                    {
+                        ["WM/MediaOriginalBroadcastDateTime"] = broadcastDate,
+                        ["WM/OriginalReleaseTime"] = releaseYear
+                    }
+                }
+            };
+
+            MediaInfo res = _probeResultNormalizer.GetMediaInfo(probeResult, VideoType.VideoFile, false, "recording.wtv", MediaProtocol.File);
+
+            Assert.Equal(expectedPremiereDate, res.PremiereDate?.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture));
+            Assert.Equal(expectedYear, res.ProductionYear);
         }
 
         [Fact]
