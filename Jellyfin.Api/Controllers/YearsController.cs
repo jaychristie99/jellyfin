@@ -108,7 +108,6 @@ public class YearsController : BaseJellyfinApiController
         bool Filter(BaseItem i) => FilterItem(i, excludeItemTypes, includeItemTypes, mediaTypes);
 
         IReadOnlyList<BaseItem> items;
-        int totalCount = -1;
         if (parentItem.IsFolder)
         {
             var folder = (Folder)parentItem;
@@ -119,7 +118,7 @@ public class YearsController : BaseJellyfinApiController
             }
             else
             {
-                items = recursive ? folder.GetRecursiveChildren(user, query, out totalCount) : folder.GetChildren(user, true).Where(Filter).ToArray();
+                items = recursive ? folder.GetRecursiveChildren(user, query, out _) : folder.GetChildren(user, true).Where(Filter).ToArray();
             }
         }
         else
@@ -154,7 +153,7 @@ public class YearsController : BaseJellyfinApiController
 
         var result = new QueryResult<BaseItemDto>(
             startIndex,
-            totalCount == -1 ? ibnItemsArray.Count : totalCount,
+            ibnItemsArray.Count,
             dtos.Where(i => i is not null).ToArray());
         return result;
     }
