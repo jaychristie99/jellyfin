@@ -230,6 +230,27 @@ namespace Jellyfin.MediaEncoding.Tests.Probing
         }
 
         [Fact]
+        public void GetMediaInfo_ItunesMovieInfo_ReadsAllPeople()
+        {
+            var bytes = File.ReadAllBytes("Test Data/Probing/video_itunes_movie_info.json");
+
+            var internalMediaInfoResult = JsonSerializer.Deserialize<InternalMediaInfoResult>(bytes, _jsonOptions);
+            MediaInfo res = _probeResultNormalizer.GetMediaInfo(internalMediaInfoResult, VideoType.VideoFile, false, "Test Data/Probing/video_itunes_movie_info.mp4", MediaProtocol.File);
+
+            Assert.Equal(
+                [
+                    ("Actor One", PersonKind.Actor),
+                    ("Actor Two", PersonKind.Actor),
+                    ("Director One", PersonKind.Director),
+                    ("Producer One", PersonKind.Producer),
+                    ("Writer One", PersonKind.Writer),
+                    ("Writer Two", PersonKind.Writer)
+                ],
+                res.People.Select(p => (p.Name!, p.Type)));
+            Assert.Equal(["Test Studio"], res.Studios);
+        }
+
+        [Fact]
         public void GetMediaInfo_TS_Success()
         {
             var bytes = File.ReadAllBytes("Test Data/Probing/video_ts.json");

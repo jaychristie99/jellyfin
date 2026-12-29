@@ -493,6 +493,11 @@ namespace MediaBrowser.MediaEncoding.Probing
                     reader.Read();
                 }
             }
+
+            if (!string.IsNullOrWhiteSpace(currentKey))
+            {
+                ProcessPairs(currentKey, pairs, info);
+            }
         }
 
         private List<NameValuePair> ReadValueArray(XmlReader reader)
@@ -553,6 +558,17 @@ namespace MediaBrowser.MediaEncoding.Probing
             {
                 info.Studios = distinctPairs.ToArray();
             }
+            else if (string.Equals(key, "cast", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var pair in distinctPairs)
+                {
+                    peoples.Add(new BaseItemPerson
+                    {
+                        Name = pair,
+                        Type = PersonKind.Actor
+                    });
+                }
+            }
             else if (string.Equals(key, "screenwriters", StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var pair in distinctPairs)
@@ -587,7 +603,7 @@ namespace MediaBrowser.MediaEncoding.Probing
                 }
             }
 
-            info.People = peoples.ToArray();
+            info.People = [.. info.People, .. peoples];
         }
 
         private static NameValuePair GetNameValuePair(XmlReader reader)
